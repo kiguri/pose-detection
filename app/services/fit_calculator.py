@@ -162,10 +162,18 @@ class FitCalculator:
         logger.info(f"[CROP] After bounds check: {crop_width:.1f}x{crop_height:.1f}")
         
         # Step 2: Determine anchor point for centering
+        # For faces/priority regions, we DON'T center exactly on the face.
+        # Instead, we offset the anchor DOWN so that face appears in upper ~1/3 of crop,
+        # leaving room for the head/hair above.
         if priority_region:
             anchor_x = priority_region.x + priority_region.width / 2
-            anchor_y = priority_region.y + priority_region.height / 2
-            logger.info(f"[CROP] Using priority_region anchor: ({anchor_x:.1f}, {anchor_y:.1f})")
+            # Position face in upper third of crop area
+            # This means anchor should be at: face_center + offset_down
+            # offset = (crop_height / 2) - (crop_height / 3) = crop_height / 6
+            # But we want face at ~30% from top, so anchor offset = 20% of crop_height below face center
+            headroom_offset = crop_height * 0.15  # Move anchor down to give headroom
+            anchor_y = priority_region.y + priority_region.height / 2 + headroom_offset
+            logger.info(f"[CROP] Using priority_region anchor with headroom: ({anchor_x:.1f}, {anchor_y:.1f})")
         else:
             anchor_x = subject_bbox.x + subject_bbox.width / 2
             anchor_y = subject_bbox.y + subject_bbox.height / 2
