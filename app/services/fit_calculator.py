@@ -4,15 +4,12 @@ Fit Calculator Service.
 Calculates transform parameters to fit a detected subject into a target frame.
 """
 
-import logging
 from app.models.schemas import (
     BoundingBox,
     DetectionResult,
     FitStrategy,
     TransformParams
 )
-
-logger = logging.getLogger(__name__)
 
 
 class FitCalculator:
@@ -46,14 +43,8 @@ class FitCalculator:
         Returns:
             TransformParams with scale, offset, and crop info
         """
-        logger.info(f"[FIT] calculate() called with image={image_width}x{image_height}, target={target_width}x{target_height}")
-        
         bbox = detection.bounding_box
         priority_region = detection.priority_region
-        
-        logger.info(f"[FIT] Detection bbox: {bbox.width:.1f}x{bbox.height:.1f} at ({bbox.x:.1f}, {bbox.y:.1f})")
-        if priority_region:
-            logger.info(f"[FIT] Priority region: {priority_region.width:.1f}x{priority_region.height:.1f} at ({priority_region.x:.1f}, {priority_region.y:.1f})")
         
         # Add padding to subject bounding box
         padded_bbox = self._add_padding(
@@ -63,7 +54,7 @@ class FitCalculator:
             image_height
         )
         
-        logger.info(f"[FIT] Padded bbox: {padded_bbox.width:.1f}x{padded_bbox.height:.1f}")
+
         
         # Calculate target aspect ratio
         target_aspect = target_width / target_height
@@ -135,8 +126,7 @@ class FitCalculator:
         """
         image_aspect = image_width / image_height
         
-        logger.info(f"[CROP] Image: {image_width}x{image_height}, aspect: {image_aspect:.4f}")
-        logger.info(f"[CROP] Target aspect: {target_aspect:.4f}")
+
         
         # Step 1: Calculate max possible crop size with target aspect ratio
         # This MUST fit within image bounds
@@ -149,7 +139,7 @@ class FitCalculator:
             crop_height = float(image_height)
             crop_width = crop_height * target_aspect
         
-        logger.info(f"[CROP] Initial crop size: {crop_width:.1f}x{crop_height:.1f}")
+
         
         # Safety: ensure crop doesn't exceed image in either dimension
         if crop_width > image_width:
@@ -159,25 +149,71 @@ class FitCalculator:
             crop_height = float(image_height)
             crop_width = crop_height * target_aspect
         
-        logger.info(f"[CROP] After bounds check: {crop_width:.1f}x{crop_height:.1f}")
+
         
         # Step 2: Determine anchor point for centering
-        # For faces/priority regions, we DON'T center exactly on the face.
-        # Instead, we offset the anchor DOWN so that face appears in upper ~1/3 of crop,
-        # leaving room for the head/hair above.
+        # Uses ASPECT-RATIO AWARE positioning:
+        # - Wide targets (landscape): balance horizontal, less vertical headroom
+        # - Tall targets (portrait): optimize vertical headroom, center horizontal
         if priority_region:
-            anchor_x = priority_region.x + priority_region.width / 2
-            # Position face in upper third of crop area
-            # This means anchor should be at: face_center + offset_down
-            # offset = (crop_height / 2) - (crop_height / 3) = crop_height / 6
-            # But we want face at ~30% from top, so anchor offset = 20% of crop_height below face center
-            headroom_offset = crop_height * 0.15  # Move anchor down to give headroom
-            anchor_y = priority_region.y + priority_region.height / 2 + headroom_offset
-            logger.info(f"[CROP] Using priority_region anchor with headroom: ({anchor_x:.1f}, {anchor_y:.1f})")
+            face_center_x = priority_region.x + priority_region.width / 2
+            face_center_y = priority_region.y + priority_region.height / 2
+            face_top = priority_region.y
+            
+            # Calculate aspect ratio factor: how "wide" vs "tall" is the target?
+            # > 1 means wide (landscape), < 1 means tall (portrait)
+            image_aspect = image_width / image_height
+            
+            # For HORIZONTAL positioning:
+            # Wide targets need more precise horizontal centering
+            # Tall targets can be more flexible horizontally
+            if target_aspect > 1.0:
+                # Wide target - center on face horizontally
+                anchor_x = face_center_x
+            else:
+                # Tall target - can shift slightly to include more body
+                # Blend between face center and subject center
+                subject_center_x = subject_bbox.x + subject_bbox.width / 2
+                blend = min(1.0, target_aspect)  # More portrait = more subject-centered
+                anchor_x = face_center_x * blend + subject_center_x * (1 - blend) / 2 + face_center_x * (1 - blend) / 2
+            
+            # For VERTICAL positioning:
+            # Calculate headroom based on how much vertical "compression" the crop does
+            crop_to_image_height_ratio = crop_height / image_height
+            
+            # More compression (smaller crop_height) = need more precise headroom
+            # Less compression (larger crop_height) = can be more flexible
+            headroom_factor = 0.17 + (1 - crop_to_image_height_ratio) * 0.1
+            headroom_factor = min(0.4, max(0.1, headroom_factor))  # Clamp between 0.1-0.4
+            
+            # Estimate head top
+            estimated_head_top = face_top - (priority_region.height * headroom_factor)
+            estimated_head_top = max(0, estimated_head_top)
+            
+            # Margin from top varies with aspect ratio
+            # Wide targets: smaller margin (head closer to top edge is OK)
+            # Tall targets: larger margin (more breathing room)
+            margin_factor = 0.05 if target_aspect > 1.2 else 0.08 if target_aspect > 0.8 else 0.12
+            margin_from_top = crop_height * margin_factor
+            
+            ideal_crop_top = estimated_head_top - margin_from_top
+            anchor_y = ideal_crop_top + crop_height / 2
+            
+            # Clamp anchor to keep crop within image
+            min_anchor_y = crop_height / 2
+            max_anchor_y = image_height - crop_height / 2
+            anchor_y = max(min_anchor_y, min(max_anchor_y, anchor_y))
+            
+            # Also clamp X
+            min_anchor_x = crop_width / 2
+            max_anchor_x = image_width - crop_width / 2
+            anchor_x = max(min_anchor_x, min(max_anchor_x, anchor_x))
+            
+
         else:
             anchor_x = subject_bbox.x + subject_bbox.width / 2
             anchor_y = subject_bbox.y + subject_bbox.height / 2
-            logger.info(f"[CROP] Using subject anchor: ({anchor_x:.1f}, {anchor_y:.1f})")
+
         
         # Step 3: Position crop centered on anchor
         crop_x = anchor_x - crop_width / 2
@@ -197,7 +233,7 @@ class FitCalculator:
         crop_x = max(0.0, crop_x)
         crop_y = max(0.0, crop_y)
         
-        logger.info(f"[CROP] Final: {crop_width:.1f}x{crop_height:.1f} at ({crop_x:.1f}, {crop_y:.1f})")
+
         
         return BoundingBox(
             x=crop_x,
