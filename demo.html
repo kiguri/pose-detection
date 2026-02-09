@@ -351,15 +351,41 @@
 
         layer.draw();
 
-        // Debug log
-        console.log("Transform applied:", {
-          cropRect: transform.cropRect,
-          cropAspect: (
-            transform.cropRect.width / transform.cropRect.height
-          ).toFixed(3),
-          targetAspect: (targetWidth / targetHeight).toFixed(3),
-          scale: transform.scale,
-        });
+        // Debug log - detailed sizing info
+        const cropRect = transform.cropRect;
+        const scaledWidth = cropRect.width * transform.scale;
+        const scaledHeight = cropRect.height * transform.scale;
+        const fillPercentW = ((scaledWidth / targetWidth) * 100).toFixed(1);
+        const fillPercentH = ((scaledHeight / targetHeight) * 100).toFixed(1);
+
+        console.log("=== FILL DEBUG ===");
+        console.log("Image size:", img.width, "x", img.height);
+        console.log("Target frame:", targetWidth, "x", targetHeight);
+        console.log(
+          "CropRect:",
+          cropRect.width.toFixed(1),
+          "x",
+          cropRect.height.toFixed(1),
+          "at",
+          cropRect.x.toFixed(1),
+          ",",
+          cropRect.y.toFixed(1),
+        );
+        console.log("Scale:", transform.scale.toFixed(4));
+        console.log(
+          "Scaled crop:",
+          scaledWidth.toFixed(1),
+          "x",
+          scaledHeight.toFixed(1),
+        );
+        console.log("Fill %:", fillPercentW + "% W,", fillPercentH + "% H");
+        console.log(
+          "Aspect - crop:",
+          (cropRect.width / cropRect.height).toFixed(4),
+          "target:",
+          (targetWidth / targetHeight).toFixed(4),
+        );
+        console.log("==================");
       }
 
       // Call API to fit image

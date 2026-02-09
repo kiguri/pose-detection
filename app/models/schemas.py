@@ -40,6 +40,10 @@ class DetectionResult(BaseModel):
     type: str = Field(..., description="Type of detected subject: person, face, object")
     confidence: float = Field(..., ge=0, le=1, description="Detection confidence score")
     bounding_box: BoundingBox
+    priority_region: Optional[BoundingBox] = Field(
+        default=None, 
+        description="Most important sub-region (e.g. face) - used as anchor when cropping"
+    )
     keypoints: Optional[list[Keypoint]] = None
 
 

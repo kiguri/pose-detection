@@ -182,17 +182,28 @@ class SubjectDetector:
         2. If multiple persons -> group photo, merge all bounding boxes
         3. If single person -> check if face is prominent (portrait) or not (full body)
         4. Fallback to largest object
+        
+        Always tries to detect a face as priority_region for smart cropping.
         """
         h, w = image.shape[:2]
+        
+        # Always try to detect faces for priority_region
+        all_faces = self._get_all_face_boxes(image)
+        priority_face = self._merge_bounding_boxes(all_faces) if all_faces else None
         
         # Step 1: Detect all persons
         person_boxes = self._get_all_person_boxes(image)
         
         if len(person_boxes) == 0:
             # No persons - try face detection
-            face_result = self._detect_all_faces(image)
-            if face_result:
-                return self._apply_smart_padding(face_result, w, h)
+            if priority_face:
+                result = DetectionResult(
+                    type="face",
+                    confidence=0.9,
+                    bounding_box=priority_face,
+                    priority_region=priority_face  # Face IS the priority
+                )
+                return self._apply_smart_padding(result, w, h)
             # Last resort: largest object
             return self._detect_largest_object(image)
         
@@ -202,7 +213,8 @@ class SubjectDetector:
             result = DetectionResult(
                 type="group",
                 confidence=0.9,
-                bounding_box=merged_bbox
+                bounding_box=merged_bbox,
+                priority_region=priority_face  # Face center of group
             )
             return self._apply_smart_padding(result, w, h)
         
@@ -212,11 +224,8 @@ class SubjectDetector:
         image_area = w * h
         person_ratio = person_area / image_area
         
-        # Check if face is prominent
-        faces = self._get_all_face_boxes(image)
-        
-        if faces and len(faces) > 0:
-            face_bbox = faces[0]
+        if all_faces and len(all_faces) > 0:
+            face_bbox = all_faces[0]
             face_area = face_bbox.width * face_bbox.height
             face_to_person = face_area / person_area if person_area > 0 else 0
             
@@ -225,12 +234,15 @@ class SubjectDetector:
                 # Portrait or bust shot - use upper body detection
                 upper_result = self._detect_upper_body(image)
                 if upper_result:
+                    # Add face as priority region
+                    upper_result.priority_region = face_bbox
                     return self._apply_smart_padding(upper_result, w, h)
                 # Fallback to face
                 result = DetectionResult(
                     type="face",
                     confidence=0.9,
-                    bounding_box=face_bbox
+                    bounding_box=face_bbox,
+                    priority_region=face_bbox
                 )
                 return self._apply_smart_padding(result, w, h)
         
@@ -238,7 +250,8 @@ class SubjectDetector:
         result = DetectionResult(
             type="person",
             confidence=0.9,
-            bounding_box=person_bbox
+            bounding_box=person_bbox,
+            priority_region=priority_face  # Face as priority for full body too
         )
         return self._apply_smart_padding(result, w, h)
     

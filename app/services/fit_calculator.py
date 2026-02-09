@@ -35,7 +35,7 @@ class FitCalculator:
         Calculate transform parameters to fit subject into target frame.
         
         Args:
-            detection: Detection result with bounding box
+            detection: Detection result with bounding box and optional priority_region
             image_width: Original image width
             image_height: Original image height
             target_width: Target frame width
@@ -46,7 +46,14 @@ class FitCalculator:
         Returns:
             TransformParams with scale, offset, and crop info
         """
+        logger.info(f"[FIT] calculate() called with image={image_width}x{image_height}, target={target_width}x{target_height}")
+        
         bbox = detection.bounding_box
+        priority_region = detection.priority_region
+        
+        logger.info(f"[FIT] Detection bbox: {bbox.width:.1f}x{bbox.height:.1f} at ({bbox.x:.1f}, {bbox.y:.1f})")
+        if priority_region:
+            logger.info(f"[FIT] Priority region: {priority_region.width:.1f}x{priority_region.height:.1f} at ({priority_region.x:.1f}, {priority_region.y:.1f})")
         
         # Add padding to subject bounding box
         padded_bbox = self._add_padding(
@@ -56,26 +63,27 @@ class FitCalculator:
             image_height
         )
         
+        logger.info(f"[FIT] Padded bbox: {padded_bbox.width:.1f}x{padded_bbox.height:.1f}")
+        
         # Calculate target aspect ratio
         target_aspect = target_width / target_height
         
-        # Calculate the crop rectangle FIRST
-        # This ensures cropRect has the same aspect ratio as target
+        # Calculate the crop rectangle
+        # Uses priority_region (face) as anchor point for smart cropping
         crop_rect = self._calculate_crop_rect(
             padded_bbox,
             target_aspect,
             image_width,
             image_height,
-            strategy
+            strategy,
+            priority_region  # NEW: pass priority region for anchor
         )
         
-        # Now calculate scale based on cropRect -> target
-        # Since cropRect has same aspect ratio as target, we can use either dimension
-        # This ensures NO distortion (uniform scale)
+        # Calculate scale based on cropRect -> target
+        # Since cropRect has same aspect ratio as target, this ensures uniform scale
         scale = target_width / crop_rect.width
         
         # Offset is 0,0 because cropRect matches target aspect ratio exactly
-        # The cropped image, when scaled, will fill the target frame perfectly
         offset_x = 0
         offset_y = 0
         
@@ -115,66 +123,59 @@ class FitCalculator:
         target_aspect: float,
         image_width: int,
         image_height: int,
-        strategy: FitStrategy
+        strategy: FitStrategy,
+        priority_region: BoundingBox = None
     ) -> BoundingBox:
         """
         Calculate the crop rectangle from the original image.
-        GUARANTEES: cropRect aspect ratio = target aspect ratio (exactly)
         
-        Strategy:
-        1. Calculate cropRect that contains subject with exact target aspect ratio
-        2. If cropRect exceeds image bounds, find the maximum possible size
-           with correct aspect ratio that fits in the image
-        3. Center on subject as much as possible
+        GUARANTEES: 
+        1. cropRect aspect ratio = target aspect ratio (exactly)
+        2. cropRect fits completely within image bounds
         """
         image_aspect = image_width / image_height
         
+        logger.info(f"[CROP] Image: {image_width}x{image_height}, aspect: {image_aspect:.4f}")
+        logger.info(f"[CROP] Target aspect: {target_aspect:.4f}")
+        
         # Step 1: Calculate max possible crop size with target aspect ratio
-        # This is the largest rectangle with target_aspect that fits in image
+        # This MUST fit within image bounds
         if target_aspect > image_aspect:
             # Target is wider - constrained by image width
-            max_crop_width = image_width
-            max_crop_height = max_crop_width / target_aspect
+            crop_width = float(image_width)
+            crop_height = crop_width / target_aspect
         else:
             # Target is taller - constrained by image height
-            max_crop_height = image_height
-            max_crop_width = max_crop_height * target_aspect
-        
-        # Step 2: Calculate minimum crop size to contain subject
-        # Expand subject bbox to match target aspect ratio (COVER strategy)
-        subject_aspect = subject_bbox.width / subject_bbox.height
-        
-        if subject_aspect > target_aspect:
-            # Subject is wider - height needs to increase
-            min_crop_width = subject_bbox.width
-            min_crop_height = min_crop_width / target_aspect
-        else:
-            # Subject is taller - width needs to increase
-            min_crop_height = subject_bbox.height
-            min_crop_width = min_crop_height * target_aspect
-        
-        # Step 3: Choose the appropriate size
-        # Use minimum size that contains subject, capped at max size
-        crop_width = min(min_crop_width, max_crop_width)
-        crop_height = min(min_crop_height, max_crop_height)
-        
-        # Re-enforce exact aspect ratio after capping
-        # If capped by width, recalculate height; if capped by height, recalculate width
-        if min_crop_width > max_crop_width:
-            crop_width = max_crop_width
-            crop_height = crop_width / target_aspect
-        if min_crop_height > max_crop_height:
-            crop_height = max_crop_height
+            crop_height = float(image_height)
             crop_width = crop_height * target_aspect
         
-        # Step 4: Position centered on subject
-        subject_center_x = subject_bbox.x + subject_bbox.width / 2
-        subject_center_y = subject_bbox.y + subject_bbox.height / 2
+        logger.info(f"[CROP] Initial crop size: {crop_width:.1f}x{crop_height:.1f}")
         
-        crop_x = subject_center_x - crop_width / 2
-        crop_y = subject_center_y - crop_height / 2
+        # Safety: ensure crop doesn't exceed image in either dimension
+        if crop_width > image_width:
+            crop_width = float(image_width)
+            crop_height = crop_width / target_aspect
+        if crop_height > image_height:
+            crop_height = float(image_height)
+            crop_width = crop_height * target_aspect
         
-        # Step 5: Shift to stay within image bounds
+        logger.info(f"[CROP] After bounds check: {crop_width:.1f}x{crop_height:.1f}")
+        
+        # Step 2: Determine anchor point for centering
+        if priority_region:
+            anchor_x = priority_region.x + priority_region.width / 2
+            anchor_y = priority_region.y + priority_region.height / 2
+            logger.info(f"[CROP] Using priority_region anchor: ({anchor_x:.1f}, {anchor_y:.1f})")
+        else:
+            anchor_x = subject_bbox.x + subject_bbox.width / 2
+            anchor_y = subject_bbox.y + subject_bbox.height / 2
+            logger.info(f"[CROP] Using subject anchor: ({anchor_x:.1f}, {anchor_y:.1f})")
+        
+        # Step 3: Position crop centered on anchor
+        crop_x = anchor_x - crop_width / 2
+        crop_y = anchor_y - crop_height / 2
+        
+        # Step 4: Shift to stay within image bounds
         if crop_x < 0:
             crop_x = 0
         if crop_y < 0:
@@ -185,20 +186,10 @@ class FitCalculator:
             crop_y = image_height - crop_height
         
         # Final safety clamp
-        crop_x = max(0, crop_x)
-        crop_y = max(0, crop_y)
-        crop_width = min(crop_width, image_width - crop_x)
-        crop_height = min(crop_height, image_height - crop_y)
+        crop_x = max(0.0, crop_x)
+        crop_y = max(0.0, crop_y)
         
-        # FINAL GUARANTEE: Ensure exact aspect ratio
-        # Adjust height based on width (width takes priority)
-        final_height = crop_width / target_aspect
-        if final_height <= image_height - crop_y:
-            crop_height = final_height
-        else:
-            # Height constrained - adjust width instead
-            crop_height = image_height - crop_y
-            crop_width = crop_height * target_aspect
+        logger.info(f"[CROP] Final: {crop_width:.1f}x{crop_height:.1f} at ({crop_x:.1f}, {crop_y:.1f})")
         
         return BoundingBox(
             x=crop_x,

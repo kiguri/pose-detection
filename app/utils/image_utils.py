@@ -1,13 +1,15 @@
 """Image processing utilities"""
 
 import io
-from PIL import Image
+from PIL import Image, ImageOps
 import numpy as np
 
 
 def load_image_from_bytes(data: bytes) -> tuple[np.ndarray, Image.Image]:
     """
     Load image from bytes and return both numpy array and PIL Image.
+    
+    Handles EXIF rotation to ensure consistent orientation.
     
     Args:
         data: Raw image bytes
@@ -16,6 +18,10 @@ def load_image_from_bytes(data: bytes) -> tuple[np.ndarray, Image.Image]:
         Tuple of (numpy array in RGB, PIL Image)
     """
     pil_image = Image.open(io.BytesIO(data))
+    
+    # Apply EXIF orientation - this ensures we see the image
+    # the same way a browser would display it
+    pil_image = ImageOps.exif_transpose(pil_image)
     
     # Convert to RGB if necessary
     if pil_image.mode != "RGB":
