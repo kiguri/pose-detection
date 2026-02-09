@@ -153,20 +153,31 @@ class SubjectDetector:
         if mode == FitMode.FACE:
             result = self._detect_all_faces(image)
             if result:
+                # For face mode, face IS the priority region
+                result.priority_region = result.bounding_box
                 return self._apply_smart_padding(result, w, h)
             return None
         elif mode == FitMode.UPPER_BODY:
             result = self._detect_upper_body(image)
             if result:
+                # Try to find face as priority region
+                faces = self._get_all_face_boxes(image)
+                if faces:
+                    result.priority_region = faces[0]
                 return self._apply_smart_padding(result, w, h)
             # Fallback to face
             result = self._detect_all_faces(image)
             if result:
+                result.priority_region = result.bounding_box
                 return self._apply_smart_padding(result, w, h)
             return None
         elif mode == FitMode.FULL_BODY:
             result = self._detect_all_persons(image)
             if result:
+                # Try to find face as priority region
+                faces = self._get_all_face_boxes(image)
+                if faces:
+                    result.priority_region = self._merge_bounding_boxes(faces) if len(faces) > 1 else faces[0]
                 return self._apply_smart_padding(result, w, h)
             # Fallback to largest object
             return self._detect_largest_object(image)
@@ -445,7 +456,7 @@ class SubjectDetector:
         new_width = min(image_width - new_x, bbox.width + pad_left + pad_right)
         new_height = min(image_height - new_y, bbox.height + pad_top + pad_bottom)
         
-        # Create new result with padded bbox
+        # Create new result with padded bbox, preserving priority_region
         return DetectionResult(
             type=result.type,
             confidence=result.confidence,
@@ -455,6 +466,7 @@ class SubjectDetector:
                 width=new_width,
                 height=new_height
             ),
+            priority_region=result.priority_region,  # Preserve priority region for smart cropping
             keypoints=result.keypoints
         )
     
