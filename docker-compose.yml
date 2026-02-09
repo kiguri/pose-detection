@@ -1,0 +1,24 @@
+version: "3.8"
+
+services:
+  image-fit-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - FIT_DEBUG_MODE=false
+      - FIT_CORS_ORIGINS=["*"]
+    volumes:
+      # Optional: persist debug images
+      - ./debug_output:/app/debug_output
+    restart: unless-stopped
+
+    # Resource limits (adjust based on your machine)
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 1G

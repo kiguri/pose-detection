@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Image Fit Demo - Konva.js</title>
+    <script src="https://unpkg.com/konva@9/konva.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        font-family: "Segoe UI", system-ui, sans-serif;
+        background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+        min-height: 100vh;
+        padding: 20px;
+        color: #fff;
+      }
+      .container {
+        max-width: 1200px;
+        margin: 0 auto;
+      }
+      h1 {
+        text-align: center;
+        margin-bottom: 20px;
+        font-weight: 300;
+      }
+      .controls {
+        background: rgba(255, 255, 255, 0.1);
+        border-radius: 12px;
+        padding: 20px;
+        margin-bottom: 20px;
+        display: flex;
+        gap: 20px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .control-group {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      label {
+        font-size: 12px;
+        opacity: 0.7;
+      }
+      input[type="file"] {
+        display: none;
+      }
+      .btn {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        border: none;
+        padding: 12px 24px;
+        border-radius: 8px;
+        color: white;
+        cursor: pointer;
+        font-size: 14px;
+        transition:
+          transform 0.2s,
+          box-shadow 0.2s;
+      }
+      .btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 5px 20px rgba(102, 126, 234, 0.4);
+      }
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+        transform: none;
+      }
+      select,
+      input[type="number"] {
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        padding: 10px;
+        border-radius: 6px;
+        color: white;
+        font-size: 14px;
+      }
+      input[type="number"] {
+        width: 80px;
+      }
+      .canvas-container {
+        display: flex;
+        gap: 20px;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .canvas-wrapper {
+        background: rgba(255, 255, 255, 0.05);
+        border-radius: 12px;
+        padding: 15px;
+      }
+      .canvas-wrapper h3 {
+        text-align: center;
+        margin-bottom: 10px;
+        font-weight: 400;
+        font-size: 14px;
+        opacity: 0.8;
+      }
+      #konva-container {
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .info-panel {
+        background: rgba(255, 255, 255, 0.1);
+        border-radius: 12px;
+        padding: 20px;
+        margin-top: 20px;
+      }
+      .info-panel h3 {
+        margin-bottom: 10px;
+      }
+      pre {
+        background: rgba(0, 0, 0, 0.3);
+        padding: 15px;
+        border-radius: 8px;
+        overflow-x: auto;
+        font-size: 12px;
+        line-height: 1.5;
+      }
+      .status {
+        padding: 10px 15px;
+        border-radius: 6px;
+        margin-top: 10px;
+        font-size: 13px;
+      }
+      .status.success {
+        background: rgba(46, 204, 113, 0.2);
+        border: 1px solid #2ecc71;
+      }
+      .status.error {
+        background: rgba(231, 76, 60, 0.2);
+        border: 1px solid #e74c3c;
+      }
+      .status.loading {
+        background: rgba(241, 196, 15, 0.2);
+        border: 1px solid #f1c40f;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>🎯 Image Fit</h1>
+
+      <div class="controls">
+        <div class="control-group">
+          <label>Upload Image</label>
+          <label class="btn" for="imageInput">📁 Choose Image</label>
+          <input type="file" id="imageInput" accept="image/*" />
+        </div>
+
+        <div class="control-group">
+          <label>Target Width</label>
+          <input
+            type="number"
+            id="targetWidth"
+            value="670"
+            min="50"
+            max="800"
+          />
+        </div>
+
+        <div class="control-group">
+          <label>Target Height</label>
+          <input
+            type="number"
+            id="targetHeight"
+            value="587"
+            min="50"
+            max="800"
+          />
+        </div>
+
+        <div class="control-group">
+          <label>Detection Mode</label>
+          <select id="mode">
+            <option value="auto">Auto</option>
+            <option value="full_body">Full Body</option>
+            <option value="upper_body">Upper Body</option>
+            <option value="face">Face</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label>Padding</label>
+          <input
+            type="number"
+            id="padding"
+            value="0.1"
+            min="0"
+            max="0.5"
+            step="0.05"
+          />
+        </div>
+
+        <button class="btn" id="fitBtn" disabled>🔍 Fit Image</button>
+      </div>
+
+      <div id="statusContainer"></div>
+
+      <div class="canvas-container">
+        <div class="canvas-wrapper">
+          <h3>Result (Target Frame)</h3>
+          <div id="konva-container"></div>
+        </div>
+      </div>
+
+      <div class="info-panel" id="responsePanel" style="display: none">
+        <h3>📊 API Response</h3>
+        <pre id="responseJson"></pre>
+      </div>
+    </div>
+
+    <script>
+      // Configuration
+      const API_URL = "http://localhost:8000";
+
+      // State
+      let stage, layer, targetRect, imageNode;
+      let uploadedImage = null;
+      let uploadedFile = null;
+
+      // Initialize Konva stage
+      function initKonva() {
+        const targetWidth = parseInt(
+          document.getElementById("targetWidth").value,
+        );
+        const targetHeight = parseInt(
+          document.getElementById("targetHeight").value,
+        );
+
+        // Clear existing stage
+        if (stage) {
+          stage.destroy();
+        }
+
+        // Create stage with padding for visualization
+        const padding = 50;
+        stage = new Konva.Stage({
+          container: "konva-container",
+          width: targetWidth + padding * 2,
+          height: targetHeight + padding * 2,
+        });
+
+        layer = new Konva.Layer();
+        stage.add(layer);
+
+        // Background
+        const background = new Konva.Rect({
+          x: 0,
+          y: 0,
+          width: stage.width(),
+          height: stage.height(),
+          fill: "#1a1a2e",
+        });
+        layer.add(background);
+
+        // Target frame (light blue background)
+        targetRect = new Konva.Rect({
+          x: padding,
+          y: padding,
+          width: targetWidth,
+          height: targetHeight,
+          fill: "rgba(100, 180, 255, 0.3)", // Light blue
+          stroke: "#64b4ff",
+          strokeWidth: 2,
+          dash: [5, 5],
+        });
+        layer.add(targetRect);
+
+        // Frame label
+        const frameLabel = new Konva.Text({
+          x: padding,
+          y: padding - 20,
+          text: `Target Frame (${targetWidth}×${targetHeight})`,
+          fontSize: 12,
+          fill: "#64b4ff",
+        });
+        layer.add(frameLabel);
+
+        layer.draw();
+      }
+
+      // Show status message
+      function showStatus(message, type = "loading") {
+        const container = document.getElementById("statusContainer");
+        container.innerHTML = `<div class="status ${type}">${message}</div>`;
+      }
+
+      // Hide status
+      function hideStatus() {
+        document.getElementById("statusContainer").innerHTML = "";
+      }
+
+      // Apply fit transform to image
+      function applyFitTransform(img, transform) {
+        const padding = 50;
+
+        // Get target dimensions
+        const targetWidth = parseInt(
+          document.getElementById("targetWidth").value,
+        );
+        const targetHeight = parseInt(
+          document.getElementById("targetHeight").value,
+        );
+
+        // Remove existing image group
+        if (imageNode) {
+          imageNode.destroy();
+        }
+
+        // Create group for clipping to target frame bounds
+        const clipGroup = new Konva.Group({
+          x: targetRect.x(),
+          y: targetRect.y(),
+          clipX: 0,
+          clipY: 0,
+          clipWidth: targetWidth,
+          clipHeight: targetHeight,
+        });
+
+        // The cropRect from API has same aspect ratio as target
+        // So we just need to:
+        // 1. Crop the image to cropRect region
+        // 2. Scale it to exactly fill target frame
+
+        // Create image with crop applied
+        // Set width/height to target dimensions - this will scale the cropped region to fill
+        imageNode = new Konva.Image({
+          image: img,
+          x: 0,
+          y: 0,
+          width: targetWidth, // Stretch cropped region to target width
+          height: targetHeight, // Stretch cropped region to target height
+          crop: {
+            x: transform.cropRect.x,
+            y: transform.cropRect.y,
+            width: transform.cropRect.width,
+            height: transform.cropRect.height,
+          },
+        });
+
+        clipGroup.add(imageNode);
+        layer.add(clipGroup);
+
+        // Move target rect to front (as overlay border)
+        targetRect.moveToTop();
+
+        layer.draw();
+
+        // Debug log
+        console.log("Transform applied:", {
+          cropRect: transform.cropRect,
+          cropAspect: (
+            transform.cropRect.width / transform.cropRect.height
+          ).toFixed(3),
+          targetAspect: (targetWidth / targetHeight).toFixed(3),
+          scale: transform.scale,
+        });
+      }
+
+      // Call API to fit image
+      async function fitImage() {
+        if (!uploadedFile) {
+          showStatus("Please upload an image first", "error");
+          return;
+        }
+
+        showStatus("🔄 Detecting subject and calculating fit...", "loading");
+
+        const formData = new FormData();
+        formData.append("file", uploadedFile);
+        formData.append(
+          "target_width",
+          document.getElementById("targetWidth").value,
+        );
+        formData.append(
+          "target_height",
+          document.getElementById("targetHeight").value,
+        );
+        formData.append("mode", document.getElementById("mode").value);
+        formData.append("padding", document.getElementById("padding").value);
+
+        try {
+          const response = await fetch(`${API_URL}/fit`, {
+            method: "POST",
+            body: formData,
+          });
+
+          const data = await response.json();
+
+          // Show response JSON
+          document.getElementById("responsePanel").style.display = "block";
+          document.getElementById("responseJson").textContent = JSON.stringify(
+            data,
+            null,
+            2,
+          );
+
+          if (data.success && data.transform) {
+            showStatus(
+              `✅ Detected: ${data.detection.type} (${(data.detection.confidence * 100).toFixed(1)}% confidence)`,
+              "success",
+            );
+
+            // Apply transform to image
+            applyFitTransform(uploadedImage, data.transform);
+          } else {
+            showStatus(`❌ ${data.message || "Detection failed"}`, "error");
+          }
+        } catch (error) {
+          showStatus(
+            `❌ API Error: ${error.message}. Make sure the server is running.`,
+            "error",
+          );
+          console.error("API Error:", error);
+        }
+      }
+
+      // Event Listeners
+      document.getElementById("imageInput").addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        if (file) {
+          uploadedFile = file;
+
+          // Load image for preview
+          const reader = new FileReader();
+          reader.onload = (event) => {
+            const img = new Image();
+            img.onload = () => {
+              uploadedImage = img;
+              document.getElementById("fitBtn").disabled = false;
+              showStatus(
+                `📷 Image loaded: ${img.width}×${img.height}`,
+                "success",
+              );
+            };
+            img.src = event.target.result;
+          };
+          reader.readAsDataURL(file);
+        }
+      });
+
+      document.getElementById("fitBtn").addEventListener("click", fitImage);
+
+      // Re-init canvas when dimensions change
+      document
+        .getElementById("targetWidth")
+        .addEventListener("change", initKonva);
+      document
+        .getElementById("targetHeight")
+        .addEventListener("change", initKonva);
+
+      // Initialize on load
+      initKonva();
+    </script>
+  </body>
+</html>
